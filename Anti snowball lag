@@ -1,0 +1,184 @@
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+
+local LP = Players.LocalPlayer
+
+local enabled = false
+local removedCount = 0
+local conns = {}
+
+local function getGuiParent()
+    local ok, cg = pcall(function() return CoreGui end)
+    if ok and cg then return cg end
+    return LP:WaitForChild("PlayerGui")
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AntiSnowballLag"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = getGuiParent()
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(200, 80)
+frame.Position = UDim2.new(0, 20, 0.4, 0)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(55, 55, 55)
+stroke.Thickness = 1
+stroke.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -20, 0, 22)
+title.Position = UDim2.fromOffset(10, 6)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.TextColor3 = Color3.fromRGB(240, 240, 240)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "Anti Snowball Lag"
+title.Parent = frame
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -20, 0, 32)
+toggleBtn.Position = UDim2.fromOffset(10, 32)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(70, 30, 30)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 13
+toggleBtn.TextColor3 = Color3.fromRGB(240, 240, 240)
+toggleBtn.Text = "OFF"
+toggleBtn.AutoButtonColor = false
+toggleBtn.Parent = frame
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 6)
+
+local countLabel = Instance.new("TextLabel")
+countLabel.Size = UDim2.new(1, -20, 0, 14)
+countLabel.Position = UDim2.fromOffset(10, 62)
+countLabel.BackgroundTransparency = 1
+countLabel.Font = Enum.Font.GothamMedium
+countLabel.TextSize = 10
+countLabel.TextColor3 = Color3.fromRGB(150, 150, 155)
+countLabel.TextXAlignment = Enum.TextXAlignment.Left
+countLabel.Text = "removed: 0"
+countLabel.Parent = frame
+
+local function refreshToggleVisual()
+    if enabled then
+        toggleBtn.Text = "ON"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(30, 90, 50)
+    else
+        toggleBtn.Text = "OFF"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(70, 30, 30)
+    end
+    countLabel.Text = "removed: " .. removedCount
+end
+
+local function bump(n)
+    removedCount = removedCount + (n or 1)
+    countLabel.Text = "removed: " .. removedCount
+end
+
+local function isTarget(d)
+    if not d or not d.Name then return false end
+    if d.Name == "Part" then return true end
+    if d.Name == "SelectionBox" and d:IsA("SelectionBox") then return true end
+    return false
+end
+
+local function killDeferred(d)
+    if d and d.Parent then
+        d:Destroy()
+        bump()
+    end
+end
+
+local function purgeTree(root)
+    if not root then return end
+    for _, d in ipairs(root:GetDescendants()) do
+        if isTarget(d) then
+            d:Destroy()
+            bump()
+        end
+    end
+end
+
+local function watchTree(root)
+    if not root then return end
+    purgeTree(root)
+    table.insert(conns, root.DescendantAdded:Connect(function(d)
+        if not enabled then return end
+        if isTarget(d) then
+            task.defer(killDeferred, d)
+        end
+    end))
+end
+
+local function startScan()
+    if not enabled then return end
+    local clones = workspace:FindFirstChild("Clones")
+    if clones then watchTree(clones) end
+    local playersFolder = workspace:FindFirstChild("Players")
+    if playersFolder then watchTree(playersFolder) end
+
+    table.insert(conns, workspace.ChildAdded:Connect(function(c)
+        if not enabled then return end
+        if c.Name == "Clones" or c.Name == "Players" then
+            watchTree(c)
+        end
+    end))
+end
+
+local function stopScan()
+    for _, c in ipairs(conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    conns = {}
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+    enabled = not enabled
+    refreshToggleVisual()
+    if enabled then
+        startScan()
+    else
+        stopScan()
+    end
+end)
+
+do
+    local dragging, dragStart, startPos
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+refreshToggleVisual()
+print("I cracked Lucia")
