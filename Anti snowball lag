@@ -7,6 +7,7 @@ local LP = Players.LocalPlayer
 local enabled = false
 local removedCount = 0
 local conns = {}
+local watchedRoots = {}
 
 local function getGuiParent()
     local ok, cg = pcall(function() return CoreGui end)
@@ -102,16 +103,20 @@ end
 
 local function purgeTree(root)
     if not root then return end
+    local n = 0
     for _, d in ipairs(root:GetDescendants()) do
-        if isTarget(d) then
+        if d.Parent and isTarget(d) then
             d:Destroy()
-            bump()
+            n = n + 1
         end
     end
+    if n > 0 then bump(n) end
 end
 
 local function watchTree(root)
     if not root then return end
+    if watchedRoots[root] then return end
+    watchedRoots[root] = true
     purgeTree(root)
     table.insert(conns, root.DescendantAdded:Connect(function(d)
         if not enabled then return end
@@ -119,20 +124,55 @@ local function watchTree(root)
             task.defer(killDeferred, d)
         end
     end))
+    table.insert(conns, root.Destroying:Connect(function()
+        watchedRoots[root] = nil
+    end))
+end
+
+local function playerNameSet()
+    local s = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        s[p.Name] = true
+    end
+    return s
+end
+
+local function tryWatchName(name, nameSet)
+    if not enabled then return end
+    if name == "Clones" or nameSet[name] then
+        local obj = workspace:FindFirstChild(name)
+        if obj then watchTree(obj) end
+    end
 end
 
 local function startScan()
     if not enabled then return end
+    local nameSet = playerNameSet()
+
     local clones = workspace:FindFirstChild("Clones")
     if clones then watchTree(clones) end
-    local playersFolder = workspace:FindFirstChild("Players")
-    if playersFolder then watchTree(playersFolder) end
+
+    for name in pairs(nameSet) do
+        local obj = workspace:FindFirstChild(name)
+        if obj then watchTree(obj) end
+    end
 
     table.insert(conns, workspace.ChildAdded:Connect(function(c)
         if not enabled then return end
-        if c.Name == "Clones" or c.Name == "Players" then
+        if c.Name == "Clones" or nameSet[c.Name] then
             watchTree(c)
         end
+    end))
+
+    table.insert(conns, Players.PlayerAdded:Connect(function(p)
+        if not enabled then return end
+        nameSet[p.Name] = true
+        local obj = workspace:FindFirstChild(p.Name)
+        if obj then watchTree(obj) end
+    end))
+
+    table.insert(conns, Players.PlayerRemoving:Connect(function(p)
+        nameSet[p.Name] = nil
     end))
 end
 
@@ -141,6 +181,7 @@ local function stopScan()
         pcall(function() c:Disconnect() end)
     end
     conns = {}
+    watchedRoots = {}
 end
 
 toggleBtn.MouseButton1Click:Connect(function()
