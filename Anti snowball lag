@@ -87,7 +87,6 @@ local function bump(n)
     countLabel.Text = "removed: " .. removedCount
 end
 
--- identical to normal server version
 local function isTarget(d)
     if not d or not d.Name then return false end
     if d.Name == "Part" then return true end
@@ -129,30 +128,73 @@ local function watchTree(root)
     end))
 end
 
--- og server clone root: "<displayname> clone" directly under workspace
-local function isCloneRoot(obj)
+local function isCloneRootName(obj)
     if not obj or not obj.Name then return false end
-    if not obj.Name:match(" clone$") then return false end
-    if obj:IsA("Model") then
-        local plr = Players:GetPlayerFromCharacter(obj)
-        if plr then return false end
+    return obj.Name:lower():find("clone") ~= nil
+end
+
+local function playerNameSet()
+    local s = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        s[p.Name] = true
     end
-    return true
+    return s
+end
+
+local function isLocalPlayerCharacter(obj)
+    if not obj then return false end
+    if obj == LP.Character then return true end
+    return false
+end
+
+local function watchAllRoots()
+    local nameSet = playerNameSet()
+
+    local clones = workspace:FindFirstChild("Clones")
+    if clones then watchTree(clones) end
+
+    for name in pairs(nameSet) do
+        local obj = workspace:FindFirstChild(name)
+        if obj and not isLocalPlayerCharacter(obj) then
+            watchTree(obj)
+        end
+    end
+
+    for _, obj in ipairs(workspace:GetChildren()) do
+        if isCloneRootName(obj) and not isLocalPlayerCharacter(obj) then
+            watchTree(obj)
+        end
+    end
 end
 
 local function startScan()
     if not enabled then return end
-    for _, obj in ipairs(workspace:GetChildren()) do
-        if not enabled then break end
-        if isCloneRoot(obj) then
-            watchTree(obj)
-        end
-    end
+    watchAllRoots()
+
+    local nameSet = playerNameSet()
+
     table.insert(conns, workspace.ChildAdded:Connect(function(c)
         if not enabled then return end
-        if isCloneRoot(c) then
-            watchTree(c)
+        if c.Name == "Clones" or nameSet[c.Name] or isCloneRootName(c) then
+            if not isLocalPlayerCharacter(c) then
+                watchTree(c)
+            end
         end
+    end))
+
+    table.insert(conns, Players.PlayerAdded:Connect(function(p)
+        if not enabled then return end
+        nameSet[p.Name] = true
+        local obj = workspace:FindFirstChild(p.Name)
+        if obj and not isLocalPlayerCharacter(obj) then
+            watchTree(obj)
+        end
+        local cloneObj = workspace:FindFirstChild(p.Name .. " clone")
+        if cloneObj then watchTree(cloneObj) end
+    end))
+
+    table.insert(conns, Players.PlayerRemoving:Connect(function(p)
+        nameSet[p.Name] = nil
     end))
 end
 
@@ -202,4 +244,4 @@ do
 end
 
 refreshToggleVisual()
-print("Gta6 is mid")
+print("GTA VI is just mid")
