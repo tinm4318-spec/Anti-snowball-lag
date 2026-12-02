@@ -1,4 +1,4 @@
-没delete到东西，再看这个local Players = game:GetService("Players")
+local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 
