@@ -1,18 +1,42 @@
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
 
 local LP = Players.LocalPlayer
 
 local enabled = false
-local removedCount = 0
-local conns = {}
-local watchedRoots = {}
+local removedClones = 0
+local scanConn = nil
 
 local function getGuiParent()
     local ok, cg = pcall(function() return CoreGui end)
     if ok and cg then return cg end
     return LP:WaitForChild("PlayerGui")
+end
+
+local function isCloneObject(obj)
+    if not obj or not obj.Parent then return false end
+    if not (obj:IsA("BasePart") or obj:IsA("Model")) then return false end
+    if not obj.Name:match(" clone$") then return false end
+    if obj:IsA("Model") then
+        local plr = Players:GetPlayerFromCharacter(obj)
+        if plr then return false end
+    end
+    return true
+end
+
+local function scanOnce()
+    if not enabled then return 0 end
+    local removed = 0
+    for _, obj in ipairs(workspace:GetChildren()) do
+        if not enabled then break end
+        if isCloneObject(obj) then
+            local ok = pcall(function() obj:Destroy() end)
+            if ok then removed = removed + 1 end
+        end
+    end
+    return removed
 end
 
 local gui = Instance.new("ScreenGui")
@@ -24,7 +48,7 @@ gui.Parent = getGuiParent()
 
 local frame = Instance.new("Frame")
 frame.Size = UDim2.fromOffset(200, 80)
-frame.Position = UDim2.new(0, 20, 0.4, 0)
+frame.Position = UDim2.new(0, 20, 0.55, 0)
 frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -68,8 +92,12 @@ countLabel.Font = Enum.Font.GothamMedium
 countLabel.TextSize = 10
 countLabel.TextColor3 = Color3.fromRGB(150, 150, 155)
 countLabel.TextXAlignment = Enum.TextXAlignment.Left
-countLabel.Text = "removed: 0"
+countLabel.Text = "clones: 0"
 countLabel.Parent = frame
+
+local function refreshCountLabel()
+    countLabel.Text = "clones: " .. removedClones
+end
 
 local function refreshToggleVisual()
     if enabled then
@@ -79,118 +107,42 @@ local function refreshToggleVisual()
         toggleBtn.Text = "OFF"
         toggleBtn.BackgroundColor3 = Color3.fromRGB(70, 30, 30)
     end
-    countLabel.Text = "removed: " .. removedCount
+    refreshCountLabel()
 end
 
-local function bump(n)
-    removedCount = removedCount + (n or 1)
-    countLabel.Text = "removed: " .. removedCount
-end
-
-local function isTarget(d)
-    if not d or not d.Name then return false end
-    if d.Name == "Part" then return true end
-    if d.Name == "SelectionBox" and d:IsA("SelectionBox") then return true end
-    return false
-end
-
-local function killDeferred(d)
-    if d and d.Parent then
-        d:Destroy()
-        bump()
-    end
-end
-
-local function purgeTree(root)
-    if not root then return end
-    local n = 0
-    for _, d in ipairs(root:GetDescendants()) do
-        if d.Parent and isTarget(d) then
-            d:Destroy()
-            n = n + 1
-        end
-    end
-    if n > 0 then bump(n) end
-end
-
-local function watchTree(root)
-    if not root then return end
-    if watchedRoots[root] then return end
-    watchedRoots[root] = true
-    purgeTree(root)
-    table.insert(conns, root.DescendantAdded:Connect(function(d)
-        if not enabled then return end
-        if isTarget(d) then
-            task.defer(killDeferred, d)
-        end
-    end))
-    table.insert(conns, root.Destroying:Connect(function()
-        watchedRoots[root] = nil
-    end))
-end
-
-local function playerNameSet()
-    local s = {}
-    for _, p in ipairs(Players:GetPlayers()) do
-        s[p.Name] = true
-    end
-    return s
-end
-
-local function tryWatchName(name, nameSet)
+local function doScan()
     if not enabled then return end
-    if name == "Clones" or nameSet[name] then
-        local obj = workspace:FindFirstChild(name)
-        if obj then watchTree(obj) end
+    local n = scanOnce()
+    if n > 0 then
+        removedClones = removedClones + n
+        refreshCountLabel()
     end
 end
 
 local function startScan()
-    if not enabled then return end
-    local nameSet = playerNameSet()
-
-    local clones = workspace:FindFirstChild("Clones")
-    if clones then watchTree(clones) end
-
-    for name in pairs(nameSet) do
-        local obj = workspace:FindFirstChild(name)
-        if obj then watchTree(obj) end
-    end
-
-    table.insert(conns, workspace.ChildAdded:Connect(function(c)
+    if scanConn then return end
+    scanConn = RunService.Heartbeat:Connect(function()
         if not enabled then return end
-        if c.Name == "Clones" or nameSet[c.Name] then
-            watchTree(c)
-        end
-    end))
-
-    table.insert(conns, Players.PlayerAdded:Connect(function(p)
-        if not enabled then return end
-        nameSet[p.Name] = true
-        local obj = workspace:FindFirstChild(p.Name)
-        if obj then watchTree(obj) end
-    end))
-
-    table.insert(conns, Players.PlayerRemoving:Connect(function(p)
-        nameSet[p.Name] = nil
-    end))
+        doScan()
+    end)
 end
 
 local function stopScan()
-    for _, c in ipairs(conns) do
-        pcall(function() c:Disconnect() end)
+    if scanConn then
+        scanConn:Disconnect()
+        scanConn = nil
     end
-    conns = {}
-    watchedRoots = {}
 end
 
 toggleBtn.MouseButton1Click:Connect(function()
     enabled = not enabled
-    refreshToggleVisual()
     if enabled then
+        refreshToggleVisual()
+        doScan()
         startScan()
     else
         stopScan()
+        refreshToggleVisual()
     end
 end)
 
