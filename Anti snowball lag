@@ -141,12 +141,6 @@ local function playerNameSet()
     return s
 end
 
-local function isLocalPlayerCharacter(obj)
-    if not obj then return false end
-    if obj == LP.Character then return true end
-    return false
-end
-
 local function watchAllRoots()
     local nameSet = playerNameSet()
 
@@ -155,13 +149,11 @@ local function watchAllRoots()
 
     for name in pairs(nameSet) do
         local obj = workspace:FindFirstChild(name)
-        if obj and not isLocalPlayerCharacter(obj) then
-            watchTree(obj)
-        end
+        if obj then watchTree(obj) end
     end
 
     for _, obj in ipairs(workspace:GetChildren()) do
-        if isCloneRootName(obj) and not isLocalPlayerCharacter(obj) then
+        if isCloneRootName(obj) then
             watchTree(obj)
         end
     end
@@ -176,9 +168,7 @@ local function startScan()
     table.insert(conns, workspace.ChildAdded:Connect(function(c)
         if not enabled then return end
         if c.Name == "Clones" or nameSet[c.Name] or isCloneRootName(c) then
-            if not isLocalPlayerCharacter(c) then
-                watchTree(c)
-            end
+            watchTree(c)
         end
     end))
 
@@ -186,9 +176,7 @@ local function startScan()
         if not enabled then return end
         nameSet[p.Name] = true
         local obj = workspace:FindFirstChild(p.Name)
-        if obj and not isLocalPlayerCharacter(obj) then
-            watchTree(obj)
-        end
+        if obj then watchTree(obj) end
         local cloneObj = workspace:FindFirstChild(p.Name .. " clone")
         if cloneObj then watchTree(cloneObj) end
     end))
@@ -244,4 +232,4 @@ do
 end
 
 refreshToggleVisual()
-print("GTA VI is just mid")
+print("I cracked Lucia")
